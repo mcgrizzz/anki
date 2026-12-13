@@ -8,6 +8,9 @@ mod relearning;
 mod review;
 mod revlog;
 
+#[cfg(test)]
+mod baseline;
+
 use fsrs::NextStates;
 use fsrs::FSRS;
 use rand::prelude::*;
