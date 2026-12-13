@@ -1,0 +1,49 @@
+== before
+card type=Review queue=Review due=pos0 home_due=today+0d deck=filtered ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+counts new=0 learn=0 review=1
+next: Review
+  current Preview secs=60 finished=false
+  again [<1m] Preview secs=60 finished=false
+  hard  [<10m] Preview secs=600 finished=false
+  good  [(end)] Preview secs=0 finished=true
+  easy  [(end)] Preview secs=0 finished=true
+
+== after Again
+card type=Review queue=PreviewRepeat due=now+1m home_due=today+0d deck=filtered ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=1 ivl=-60 last_ivl=-60 factor=0 kind=Filtered
+counts new=0 learn=1 review=0
+next: Learning
+  current Preview secs=60 finished=false
+  again [<1m] Preview secs=60 finished=false
+  hard  [<10m] Preview secs=600 finished=false
+  good  [(end)] Preview secs=0 finished=true
+  easy  [(end)] Preview secs=0 finished=true
+
+== after Hard
+card type=Review queue=PreviewRepeat due=now+10m home_due=today+0d deck=filtered ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=2 ivl=-600 last_ivl=-60 factor=0 kind=Filtered
+counts new=0 learn=1 review=0
+next: Learning
+  current Preview secs=60 finished=false
+  again [<1m] Preview secs=60 finished=false
+  hard  [<10m] Preview secs=600 finished=false
+  good  [(end)] Preview secs=0 finished=true
+  easy  [(end)] Preview secs=0 finished=true
+
+== after Good
+card type=Review queue=Review due=today+0d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=3 ivl=0 last_ivl=-60 factor=0 kind=Filtered
+counts new=0 learn=0 review=0
+next: none
+
+== after Easy
+card type=Review queue=Review due=today+0d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=4 ivl=0 last_ivl=-60 factor=0 kind=Filtered
+counts new=0 learn=0 review=0
+next: none
+

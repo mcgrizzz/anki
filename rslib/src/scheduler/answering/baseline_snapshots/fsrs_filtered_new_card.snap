@@ -1,0 +1,49 @@
+== before
+card type=New queue=New due=pos-100000 home_due=1 deck=filtered ivl=0 ease=0 reps=0 lapses=0 left=0 dr=None decay=None reviewed=false
+counts new=1 learn=0 review=0
+next: New
+  current Rescheduling(New pos=1)
+  again [<1m] Rescheduling(Learning steps=2 secs=60 s=0.2120 d=6.4133)
+  hard  [<6m] Rescheduling(Learning steps=2 secs=330 s=1.2931 d=5.1122)
+  good  [<10m] Rescheduling(Learning steps=1 secs=600 s=2.3065 d=2.1181)
+  easy  [8d] Review days=8 elapsed=0 ease=2.50 lapses=0 leeched=false s=8.2956 d=1.0000
+
+== after Again
+card type=Learn queue=Learn due=now+1m home_due=now+1m deck=filtered ivl=0 ease=0 reps=1 lapses=0 left=2 dr=Some(0.9) decay=Some(0.154) reviewed=true s=0.2120 d=6.4130
+revlog button=1 ivl=-60 last_ivl=0 factor=701 kind=Learning
+counts new=0 learn=1 review=0
+next: Learning
+  current Rescheduling(Learning steps=2 secs=60 s=0.2120 d=6.4130)
+  again [<1m] Rescheduling(Learning steps=2 secs=60 s=0.0834 d=8.8062)
+  hard  [<6m] Rescheduling(Learning steps=2 secs=330 s=0.2120 d=7.6040)
+  good  [<10m] Rescheduling(Learning steps=1 secs=600 s=0.2467 d=6.4018)
+  easy  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=0.4244 d=5.1996
+
+== after Hard
+card type=Learn queue=Learn due=now+6m home_due=now+6m deck=filtered ivl=0 ease=0 reps=1 lapses=0 left=2 dr=Some(0.9) decay=Some(0.154) reviewed=true s=1.2931 d=5.1120
+revlog button=2 ivl=-330 last_ivl=0 factor=557 kind=Learning
+counts new=0 learn=1 review=0
+next: Learning
+  current Rescheduling(Learning steps=2 secs=60 s=1.2931 d=5.1120)
+  again [<1m] Rescheduling(Learning steps=2 secs=60 s=0.4514 d=8.3786)
+  hard  [<6m] Rescheduling(Learning steps=2 secs=330 s=1.2931 d=6.7403)
+  good  [<10m] Rescheduling(Learning steps=1 secs=600 s=1.3359 d=5.1021)
+  easy  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=2.2982 d=3.4639
+
+== after Good
+card type=Learn queue=Learn due=now+10m home_due=now+10m deck=filtered ivl=0 ease=0 reps=1 lapses=0 left=1 dr=Some(0.9) decay=Some(0.154) reviewed=true s=2.3065 d=2.1180
+revlog button=3 ivl=-600 last_ivl=0 factor=224 kind=Learning
+counts new=0 learn=1 review=0
+next: Learning
+  current Rescheduling(Learning steps=1 secs=600 s=2.3065 d=2.1180)
+  again [<1m] Rescheduling(Learning steps=2 secs=60 s=0.7751 d=7.3945)
+  hard  [<10m] Rescheduling(Learning steps=1 secs=600 s=2.3065 d=4.7528)
+  good  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=2.3065 d=2.1111
+  easy  [4d] Review days=4 elapsed=0 ease=2.50 lapses=0 leeched=false s=3.9461 d=1.0000
+
+== after Easy
+card type=Review queue=Review due=today+8d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+counts new=0 learn=0 review=0
+next: none
+

@@ -1,0 +1,54 @@
+== before
+card type=Relearn queue=Learn due=now+10m ivl=1 ease=2300 reps=2 lapses=1 left=1 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=1 ivl=-600 last_ivl=4 factor=2300 kind=Review
+counts new=0 learn=1 review=0
+next: Learning
+  current Relearning steps=1 secs=600 review_days=1 lapses=1
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1
+  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false
+  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false
+
+== after Again
+card type=Relearn queue=Learn due=now+10m ivl=1 ease=2300 reps=3 lapses=1 left=1 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=1 ivl=-600 last_ivl=4 factor=2300 kind=Review
+revlog button=1 ivl=-600 last_ivl=-600 factor=2300 kind=Relearning
+counts new=0 learn=1 review=0
+next: Learning
+  current Relearning steps=1 secs=600 review_days=1 lapses=1
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1
+  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false
+  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false
+
+== after Hard
+card type=Relearn queue=Learn due=now+15m ivl=1 ease=2300 reps=3 lapses=1 left=1 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=1 ivl=-600 last_ivl=4 factor=2300 kind=Review
+revlog button=2 ivl=-900 last_ivl=-600 factor=2300 kind=Relearning
+counts new=0 learn=1 review=0
+next: Learning
+  current Relearning steps=1 secs=600 review_days=1 lapses=1
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1
+  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false
+  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false
+
+== after Good
+card type=Review queue=Review due=today+1d ivl=1 ease=2300 reps=3 lapses=1 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=1 ivl=-600 last_ivl=4 factor=2300 kind=Review
+revlog button=3 ivl=1 last_ivl=-600 factor=2300 kind=Relearning
+counts new=0 learn=0 review=0
+next: none
+
+== after Easy
+card type=Review queue=Review due=today+2d ivl=2 ease=2300 reps=3 lapses=1 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=1 ivl=-600 last_ivl=4 factor=2300 kind=Review
+revlog button=4 ivl=2 last_ivl=-600 factor=2300 kind=Relearning
+counts new=0 learn=0 review=0
+next: none
+

@@ -1,0 +1,54 @@
+== before
+card type=Learn queue=Learn due=now+1m ivl=0 ease=0 reps=1 lapses=0 left=2 dr=Some(0.9) decay=Some(0.154) reviewed=true s=0.2120 d=6.4130
+revlog button=1 ivl=-60 last_ivl=0 factor=701 kind=Learning
+counts new=0 learn=1 review=0
+next: Learning
+  current Learning steps=2 secs=60 s=0.2120 d=6.4130
+  again [<1m] Learning steps=2 secs=60 s=0.0834 d=8.8062
+  hard  [<6m] Learning steps=2 secs=330 s=0.2120 d=7.6040
+  good  [<10m] Learning steps=1 secs=600 s=0.2467 d=6.4018
+  easy  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=0.4244 d=5.1996
+
+== after Again
+card type=Learn queue=Learn due=now+1m ivl=0 ease=0 reps=2 lapses=0 left=2 dr=Some(0.9) decay=Some(0.154) reviewed=true s=0.0834 d=8.8060
+revlog button=1 ivl=-60 last_ivl=0 factor=701 kind=Learning
+revlog button=1 ivl=-60 last_ivl=-60 factor=967 kind=Learning
+counts new=0 learn=1 review=0
+next: Learning
+  current Learning steps=2 secs=60 s=0.0834 d=8.8060
+  again [<1m] Learning steps=2 secs=60 s=0.0349 d=9.5928
+  hard  [<6m] Learning steps=2 secs=330 s=0.0834 d=9.1926
+  good  [<10m] Learning steps=1 secs=600 s=0.1032 d=8.7924
+  easy  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=0.1775 d=8.3922
+
+== after Hard
+card type=Learn queue=Learn due=now+6m ivl=0 ease=0 reps=2 lapses=0 left=2 dr=Some(0.9) decay=Some(0.154) reviewed=true s=0.2120 d=7.6040
+revlog button=1 ivl=-60 last_ivl=0 factor=701 kind=Learning
+revlog button=2 ivl=-330 last_ivl=-60 factor=834 kind=Learning
+counts new=0 learn=1 review=0
+next: Learning
+  current Learning steps=2 secs=60 s=0.2120 d=7.6040
+  again [<1m] Learning steps=2 secs=60 s=0.0834 d=9.1977
+  hard  [<6m] Learning steps=2 secs=330 s=0.2120 d=8.3947
+  good  [<10m] Learning steps=1 secs=600 s=0.2467 d=7.5916
+  easy  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=0.4244 d=6.7886
+
+== after Good
+card type=Learn queue=Learn due=now+10m ivl=0 ease=0 reps=2 lapses=0 left=1 dr=Some(0.9) decay=Some(0.154) reviewed=true s=0.2467 d=6.4020
+revlog button=1 ivl=-60 last_ivl=0 factor=701 kind=Learning
+revlog button=3 ivl=-600 last_ivl=-60 factor=700 kind=Learning
+counts new=0 learn=1 review=0
+next: Learning
+  current Learning steps=1 secs=600 s=0.2467 d=6.4020
+  again [<1m] Learning steps=2 secs=60 s=0.0960 d=8.8026
+  hard  [<10m] Learning steps=1 secs=600 s=0.2467 d=7.5967
+  good  [1d] Review days=1 elapsed=0 ease=2.50 lapses=0 leeched=false s=0.2842 d=6.3908
+  easy  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=0.4889 d=5.1849
+
+== after Easy
+card type=Review queue=Review due=today+2d ivl=2 ease=2500 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=0.4244 d=5.2000
+revlog button=1 ivl=-60 last_ivl=0 factor=701 kind=Learning
+revlog button=4 ivl=2 last_ivl=-60 factor=567 kind=Learning
+counts new=0 learn=0 review=0
+next: none
+

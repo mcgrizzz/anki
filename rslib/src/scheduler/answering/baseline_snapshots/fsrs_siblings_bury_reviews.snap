@@ -1,0 +1,54 @@
+== before
+card[0] type=Review queue=Review due=today-1d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+card[1] type=Review queue=Review due=today+0d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog[0] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog[1] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+counts new=0 learn=0 review=1
+next: [0] Review
+  current Review days=8 elapsed=9 ease=2.50 lapses=0 leeched=false s=8.2956 d=1.0000
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1 s=1.4075 d=7.0270
+  hard  [28d] Review days=28 elapsed=0 ease=2.35 lapses=0 leeched=false s=28.3121 d=4.0106
+  good  [1.4mo] Review days=42 elapsed=0 ease=2.50 lapses=0 leeched=false s=41.5787 d=1.0000
+  easy  [2.3mo] Review days=71 elapsed=0 ease=2.65 lapses=0 leeched=false s=70.6316 d=1.0000
+
+== after Again
+card[0] type=Relearn queue=Learn due=now+10m ivl=1 ease=2300 reps=2 lapses=1 left=1 dr=Some(0.9) decay=Some(0.154) reviewed=true s=1.4075 d=7.0270
+card[1] type=Review queue=SchedBuried due=today+0d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog[0] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog[0] button=1 ivl=-600 last_ivl=8 factor=770 kind=Review
+revlog[1] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+counts new=0 learn=1 review=0
+next: [0] Learning
+  current Relearning steps=1 secs=600 review_days=1 lapses=1 s=1.4075 d=7.0270
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1 s=0.4886 d=9.0080
+  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1 s=1.4075 d=8.0116
+  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false s=1.4460 d=7.0152
+  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false s=2.4876 d=6.0188
+
+== after Hard
+card[0] type=Review queue=Review due=today+28d ivl=28 ease=2350 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=28.3121 d=4.0110
+card[1] type=Review queue=SchedBuried due=today+0d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog[0] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog[0] button=2 ivl=28 last_ivl=8 factor=435 kind=Review
+revlog[1] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+counts new=0 learn=0 review=0
+next: none
+
+== after Good
+card[0] type=Review queue=Review due=today+42d ivl=42 ease=2500 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=41.5787 d=1.0000
+card[1] type=Review queue=SchedBuried due=today+0d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog[0] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog[0] button=3 ivl=42 last_ivl=8 factor=100 kind=Review
+revlog[1] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+counts new=0 learn=0 review=0
+next: none
+
+== after Easy
+card[0] type=Review queue=Review due=today+71d ivl=71 ease=2650 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=70.6316 d=1.0000
+card[1] type=Review queue=SchedBuried due=today+0d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog[0] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog[0] button=4 ivl=71 last_ivl=8 factor=100 kind=Review
+revlog[1] button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+counts new=0 learn=0 review=0
+next: none
+

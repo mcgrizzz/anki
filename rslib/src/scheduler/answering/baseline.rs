@@ -1,11 +1,14 @@
 // Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
-//! Behavioral baseline for answering a new card and a review card with each
-//! of the four buttons, on the legacy (SM-2) path and on the FSRS path, each
-//! followed by undo. The expected snapshots were recorded on
-//! upstream 2f4046bf0 and must not change when scheduling code is moved
+//! Behavioral baseline for answering cards with each of the four buttons, on
+//! the legacy (SM-2) path and on the FSRS path, each followed by undo. The
+//! expected snapshots live in `baseline_snapshots/` and were recorded on
+//! upstream 2f4046bf0. They must not change when scheduling code is moved
 //! behind new interfaces.
+//!
+//! Set `ANKI_BASELINE_UPDATE=1` to rewrite the snapshot files instead of
+//! failing. Only do that for a deliberate, reviewed behavior change.
 //!
 //! Time is controlled the same way as the sibling tests: cards are aged by
 //! rewriting their stored fields, and the tests skip near the daily cutoff.
@@ -14,12 +17,16 @@
 //! snapshots or written relative to "now" and "today".
 
 use std::fmt::Write;
+use std::path::PathBuf;
 
 use super::*;
 use crate::card::CardType;
 use crate::card::FsrsMemoryState;
+use crate::scheduler::timing::is_unix_epoch_timestamp;
+use crate::search::SortMode;
 
 const SECS_PER_DAY: i64 = 86_400;
+const UPDATE_ENV: &str = "ANKI_BASELINE_UPDATE";
 
 #[derive(Clone, Copy, Debug)]
 enum Algorithm {
@@ -27,163 +34,53 @@ enum Algorithm {
     Fsrs,
 }
 
-/// A collection with a single Basic card, FSRS on or off.
-fn collection_with_one_card(algorithm: Algorithm) -> Result<(Collection, CardId)> {
-    let mut col = Collection::new();
-    if matches!(algorithm, Algorithm::Fsrs) {
-        col.set_config_bool(BoolKey::Fsrs, true, false)?;
-    }
-    let nt = col.get_notetype_by_name("Basic")?.unwrap();
-    let mut note = nt.new_note();
-    col.add_note(&mut note, DeckId(1))?;
-    let card_id = col.get_first_card().id;
-    col.clear_study_queues();
-    Ok((col, card_id))
-}
-
-/// Let the card's scheduled interval pass, so it is due today, without going
-/// through the scheduler. Legacy derives elapsed days from `due` and
-/// `interval`; FSRS from `last_review_time`. Both are moved.
-fn age_review_card_until_due(col: &mut Collection, card_id: CardId) -> Result<()> {
-    let today = col.timing_today()?.days_elapsed as i32;
-    let mut card = col.storage.get_card(card_id)?.unwrap();
-    assert_eq!(
-        card.queue,
-        CardQueue::Review,
-        "only review cards can be aged"
-    );
-    card.due = today;
-    card.last_review_time = Some(TimestampSecs(
-        TimestampSecs::now().0 - card.interval as i64 * SECS_PER_DAY,
-    ));
-    col.storage.update_card(&card)?;
-    col.clear_study_queues();
-    Ok(())
-}
-
-/// Counts, the next card's queue kind, its four previews and their labels.
-fn queue_snapshot(col: &mut Collection) -> Result<String> {
-    let queued = col.get_queued_cards(1, false)?;
-    let mut out = format!(
-        "counts new={} learn={} review={}\n",
-        queued.new_count, queued.learning_count, queued.review_count
-    );
-    match queued.cards.first() {
-        None => out.push_str("next: none\n"),
-        Some(next) => {
-            let labels = col.describe_next_states(&next.states)?;
-            writeln!(out, "next: {:?}", next.kind).unwrap();
-            writeln!(out, "  current {}", state_snapshot(next.states.current)).unwrap();
-            for (name, state, label) in [
-                ("again", next.states.again, &labels[0]),
-                ("hard", next.states.hard, &labels[1]),
-                ("good", next.states.good, &labels[2]),
-                ("easy", next.states.easy, &labels[3]),
-            ] {
-                writeln!(out, "  {name:<5} [{label}] {}", state_snapshot(state)).unwrap();
-            }
+impl Algorithm {
+    fn name(self) -> &'static str {
+        match self {
+            Algorithm::Legacy => "legacy",
+            Algorithm::Fsrs => "fsrs",
         }
     }
-    Ok(out)
 }
 
-/// A card state without `elapsed_secs`, which depends on wall-clock time.
-fn state_snapshot(state: CardState) -> String {
-    let memory = |m: Option<FsrsMemoryState>| match m {
-        Some(m) => format!(" s={:.4} d={:.4}", m.stability, m.difficulty),
-        None => String::new(),
-    };
-    match state {
-        CardState::Normal(NormalState::New(s)) => format!("New pos={}", s.position),
-        CardState::Normal(NormalState::Learning(s)) => format!(
-            "Learning steps={} secs={}{}",
-            s.remaining_steps,
-            s.scheduled_secs,
-            memory(s.memory_state)
-        ),
-        CardState::Normal(NormalState::Review(s)) => format!(
-            "Review days={} elapsed={} ease={:.2} lapses={} leeched={}{}",
-            s.scheduled_days,
-            s.elapsed_days,
-            s.ease_factor,
-            s.lapses,
-            s.leeched,
-            memory(s.memory_state)
-        ),
-        CardState::Normal(NormalState::Relearning(s)) => format!(
-            "Relearning steps={} secs={} review_days={} lapses={}{}",
-            s.learning.remaining_steps,
-            s.learning.scheduled_secs,
-            s.review.scheduled_days,
-            s.review.lapses,
-            memory(s.review.memory_state)
-        ),
-        CardState::Filtered(f) => format!("Filtered {f:?}"),
-    }
+/// The state of the collection just before the answer under test.
+#[derive(Clone, Copy, Debug)]
+enum Scenario {
+    /// One new card.
+    NewCard,
+    /// One card in its first learning step (new, answered Again).
+    LearningCard,
+    /// One review card that is due today.
+    ReviewCard,
+    /// One card in relearning (review, answered Again).
+    RelearningCard,
+    /// Two new sibling cards, with "bury new siblings" on.
+    SiblingsBuryNew,
+    /// Two due review sibling cards, with "bury review siblings" on.
+    SiblingsBuryReviews,
+    /// One new card in a filtered deck that reschedules.
+    FilteredNewCard,
+    /// One due review card in a filtered deck that reschedules.
+    FilteredReviewCard,
+    /// One due review card in a filtered deck that does not reschedule
+    /// (preview mode).
+    FilteredPreviewReviewCard,
 }
 
-/// Stored card fields that scheduling owns, with `due` made relative.
-fn card_snapshot(col: &mut Collection, card_id: CardId) -> Result<String> {
-    let card = col.storage.get_card(card_id)?.unwrap();
-    let due = match card.queue {
-        // intraday learning: due is a unix timestamp in seconds
-        CardQueue::Learn | CardQueue::PreviewRepeat => {
-            let secs = card.due as i64 - TimestampSecs::now().0;
-            format!("now+{}m", (secs + 30).div_euclid(60))
+impl Scenario {
+    fn name(self) -> &'static str {
+        match self {
+            Scenario::NewCard => "new_card",
+            Scenario::LearningCard => "learning_card",
+            Scenario::ReviewCard => "review_card",
+            Scenario::RelearningCard => "relearning_card",
+            Scenario::SiblingsBuryNew => "siblings_bury_new",
+            Scenario::SiblingsBuryReviews => "siblings_bury_reviews",
+            Scenario::FilteredNewCard => "filtered_new_card",
+            Scenario::FilteredReviewCard => "filtered_review_card",
+            Scenario::FilteredPreviewReviewCard => "filtered_preview_review_card",
         }
-        // interday: due is a day number
-        CardQueue::Review | CardQueue::DayLearn => {
-            let today = col.timing_today()?.days_elapsed as i32;
-            format!("today+{}d", card.due - today)
-        }
-        _ => format!("{}", card.due),
-    };
-    let memory = card
-        .memory_state
-        .map(|m| format!(" s={:.4} d={:.4}", m.stability, m.difficulty))
-        .unwrap_or_default();
-    Ok(format!(
-        "card type={:?} queue={:?} due={} ivl={} ease={} reps={} lapses={} left={} \
-         dr={:?} decay={:?} reviewed={}{}\n",
-        card.ctype,
-        card.queue,
-        due,
-        card.interval,
-        card.ease_factor,
-        card.reps,
-        card.lapses,
-        card.remaining_steps,
-        card.desired_retention,
-        card.decay,
-        card.last_review_time.is_some(),
-        memory
-    ))
-}
-
-fn revlog_snapshot(col: &mut Collection, card_id: CardId) -> Result<String> {
-    let mut out = String::new();
-    for entry in col.storage.get_revlog_entries_for_card(card_id)? {
-        writeln!(
-            out,
-            "revlog button={} ivl={} last_ivl={} factor={} kind={:?}",
-            entry.button_chosen,
-            entry.interval,
-            entry.last_interval,
-            entry.ease_factor,
-            entry.review_kind
-        )
-        .unwrap();
     }
-    Ok(out)
-}
-
-fn full_snapshot(col: &mut Collection, card_id: CardId) -> Result<String> {
-    Ok(format!(
-        "{}{}{}",
-        card_snapshot(col, card_id)?,
-        revlog_snapshot(col, card_id)?,
-        queue_snapshot(col)?
-    ))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -196,57 +93,383 @@ enum Button {
 
 const BUTTONS: [Button; 4] = [Button::Again, Button::Hard, Button::Good, Button::Easy];
 
-#[derive(Clone, Copy, Debug)]
-enum Start {
-    NewCard,
-    ReviewCard,
+// ---------------------------------------------------------------------------
+// Setup
+
+fn add_note(col: &mut Collection, notetype: &str) -> Result<()> {
+    let nt = col.get_notetype_by_name(notetype)?.unwrap();
+    let mut note = nt.new_note();
+    // Both fields filled, so a reversed notetype generates both cards.
+    note.set_field(0, "front")?;
+    note.set_field(1, "back")?;
+    col.add_note(&mut note, DeckId(1))?;
+    col.clear_study_queues();
+    Ok(())
 }
 
-/// A fresh collection whose only card is in the requested starting state, or
-/// None when too close to the daily cutoff for the snapshots to be stable.
-fn setup(algorithm: Algorithm, start: Start) -> Result<Option<(Collection, CardId)>> {
-    let (mut col, card_id) = collection_with_one_card(algorithm)?;
+fn update_default_config(col: &mut Collection, edit: impl FnOnce(&mut DeckConfig)) -> Result<()> {
+    let mut conf = col.get_deck_config(DeckConfigId(1), false)?.unwrap();
+    edit(&mut conf);
+    col.storage.update_deck_conf(&conf)?;
+    col.clear_study_queues();
+    Ok(())
+}
+
+/// Answer the top card with Easy until no new cards remain, so every card
+/// becomes a review card.
+fn graduate_all_new_cards(col: &mut Collection) {
+    while col.counts()[0] > 0 {
+        col.answer_easy();
+    }
+}
+
+/// Let every review card's scheduled interval pass, so it is due today,
+/// without going through the scheduler. Legacy derives elapsed days from
+/// `due` and `interval`; FSRS from `last_review_time`. Both are moved.
+fn age_review_cards_until_due(col: &mut Collection) -> Result<()> {
+    let today = col.timing_today()?.days_elapsed as i32;
+    for card_id in all_card_ids(col)? {
+        let mut card = col.storage.get_card(card_id)?.unwrap();
+        if card.queue != CardQueue::Review {
+            continue;
+        }
+        card.due = today;
+        card.last_review_time = Some(TimestampSecs(
+            TimestampSecs::now().0 - card.interval as i64 * SECS_PER_DAY,
+        ));
+        col.storage.update_card(&card)?;
+    }
+    col.clear_study_queues();
+    Ok(())
+}
+
+/// Shift one card (by template) a further day into the past: due yesterday,
+/// last reviewed a day earlier.
+fn make_card_overdue_by_one_day(col: &mut Collection, template_idx: u16) -> Result<()> {
+    for mut card in all_cards(col)? {
+        if card.template_idx == template_idx {
+            card.due -= 1;
+            card.last_review_time = card
+                .last_review_time
+                .map(|t| TimestampSecs(t.0 - SECS_PER_DAY));
+            col.storage.update_card(&card)?;
+        }
+    }
+    col.clear_study_queues();
+    Ok(())
+}
+
+/// Move every card in the default deck into a new filtered deck, which also
+/// becomes the current deck.
+fn build_filtered_deck(col: &mut Collection, reschedule: bool) -> Result<()> {
+    let mut deck = col.get_or_create_filtered_deck(DeckId(0))?;
+    deck.config.search_terms.truncate(1);
+    deck.config.search_terms[0].search = "deck:Default".into();
+    deck.config.reschedule = reschedule;
+    col.add_or_update_filtered_deck(deck)?;
+    col.clear_study_queues();
+    Ok(())
+}
+
+/// A fresh collection in the scenario's starting state, or None when too
+/// close to the daily cutoff for the snapshots to be stable.
+fn setup(algorithm: Algorithm, scenario: Scenario) -> Result<Option<Collection>> {
+    let mut col = Collection::new();
     if col.timing_today()?.near_cutoff() {
         return Ok(None);
     }
-    if let Start::ReviewCard = start {
-        // Graduate straight to review, then let its interval pass.
-        col.answer_easy();
-        let card = col.storage.get_card(card_id)?.unwrap();
-        assert_eq!(card.ctype, CardType::Review);
-        age_review_card_until_due(&mut col, card_id)?;
+    if matches!(algorithm, Algorithm::Fsrs) {
+        col.set_config_bool(BoolKey::Fsrs, true, false)?;
     }
-    Ok(Some((col, card_id)))
+    match scenario {
+        Scenario::NewCard => add_note(&mut col, "Basic")?,
+        Scenario::LearningCard => {
+            add_note(&mut col, "Basic")?;
+            col.answer_again();
+        }
+        Scenario::ReviewCard => {
+            add_note(&mut col, "Basic")?;
+            graduate_all_new_cards(&mut col);
+            age_review_cards_until_due(&mut col)?;
+        }
+        Scenario::RelearningCard => {
+            add_note(&mut col, "Basic")?;
+            graduate_all_new_cards(&mut col);
+            age_review_cards_until_due(&mut col)?;
+            col.answer_again();
+        }
+        Scenario::SiblingsBuryNew => {
+            update_default_config(&mut col, |c| c.inner.bury_new = true)?;
+            add_note(&mut col, "Basic (and reversed card)")?;
+        }
+        Scenario::SiblingsBuryReviews => {
+            add_note(&mut col, "Basic (and reversed card)")?;
+            graduate_all_new_cards(&mut col);
+            age_review_cards_until_due(&mut col)?;
+            // Same-day reviews are ordered by fnvhash(id, mtime), which differs
+            // between fresh collections. Make the front card one day overdue
+            // so it is always shown first and its sibling is the one buried.
+            make_card_overdue_by_one_day(&mut col, 0)?;
+            update_default_config(&mut col, |c| c.inner.bury_reviews = true)?;
+        }
+        Scenario::FilteredNewCard => {
+            add_note(&mut col, "Basic")?;
+            build_filtered_deck(&mut col, true)?;
+        }
+        Scenario::FilteredReviewCard => {
+            add_note(&mut col, "Basic")?;
+            graduate_all_new_cards(&mut col);
+            age_review_cards_until_due(&mut col)?;
+            build_filtered_deck(&mut col, true)?;
+        }
+        Scenario::FilteredPreviewReviewCard => {
+            add_note(&mut col, "Basic")?;
+            graduate_all_new_cards(&mut col);
+            age_review_cards_until_due(&mut col)?;
+            build_filtered_deck(&mut col, false)?;
+        }
+    }
+    if matches!(
+        scenario,
+        Scenario::SiblingsBuryNew | Scenario::SiblingsBuryReviews
+    ) {
+        assert_eq!(
+            all_card_ids(&mut col)?.len(),
+            2,
+            "expected two sibling cards"
+        );
+    }
+    col.clear_study_queues();
+    Ok(Some(col))
 }
 
-/// Answer the top card with `button`, then undo. Returns the snapshot after
-/// the answer, and checks that undo restores the stored card, the revlog, the
-/// counts and the next card exactly.
-fn answer_then_undo(
-    col: &mut Collection,
-    card_id: CardId,
-    button: Button,
-    before: &str,
-) -> Result<String> {
-    let before_card = col.storage.get_card(card_id)?.unwrap();
+// ---------------------------------------------------------------------------
+// Snapshots
 
-    let answered = match button {
+fn all_card_ids(col: &mut Collection) -> Result<Vec<CardId>> {
+    let mut ids = col.search_cards("", SortMode::NoOrder)?;
+    ids.sort();
+    Ok(ids)
+}
+
+fn all_cards(col: &mut Collection) -> Result<Vec<Card>> {
+    all_card_ids(col)?
+        .into_iter()
+        .map(|id| Ok(col.storage.get_card(id)?.unwrap()))
+        .collect()
+}
+
+fn memory_snapshot(memory: Option<FsrsMemoryState>) -> String {
+    match memory {
+        Some(m) => format!(" s={:.4} d={:.4}", m.stability, m.difficulty),
+        None => String::new(),
+    }
+}
+
+/// A card state without `elapsed_secs`, which depends on wall-clock time.
+fn state_snapshot(state: CardState) -> String {
+    match state {
+        CardState::Normal(normal) => normal_state_snapshot(normal),
+        CardState::Filtered(FilteredState::Rescheduling(s)) => {
+            format!("Rescheduling({})", normal_state_snapshot(s.original_state))
+        }
+        CardState::Filtered(FilteredState::Preview(s)) => {
+            format!("Preview secs={} finished={}", s.scheduled_secs, s.finished)
+        }
+    }
+}
+
+fn normal_state_snapshot(state: NormalState) -> String {
+    match state {
+        NormalState::New(s) => format!("New pos={}", s.position),
+        NormalState::Learning(s) => format!(
+            "Learning steps={} secs={}{}",
+            s.remaining_steps,
+            s.scheduled_secs,
+            memory_snapshot(s.memory_state)
+        ),
+        NormalState::Review(s) => format!(
+            "Review days={} elapsed={} ease={:.2} lapses={} leeched={}{}",
+            s.scheduled_days,
+            s.elapsed_days,
+            s.ease_factor,
+            s.lapses,
+            s.leeched,
+            memory_snapshot(s.memory_state)
+        ),
+        NormalState::Relearning(s) => format!(
+            "Relearning steps={} secs={} review_days={} lapses={}{}",
+            s.learning.remaining_steps,
+            s.learning.scheduled_secs,
+            s.review.scheduled_days,
+            s.review.lapses,
+            memory_snapshot(s.review.memory_state)
+        ),
+    }
+}
+
+/// `due` or `original_due`, written relative to now or today when it is a
+/// timestamp or a day number.
+fn due_snapshot(due: i32, ctype: CardType, queue: CardQueue, today: i32) -> String {
+    match queue {
+        // intraday learning: a unix timestamp in seconds
+        CardQueue::Learn | CardQueue::PreviewRepeat => {
+            let secs = due as i64 - TimestampSecs::now().0;
+            format!("now{:+}m", (secs + 30).div_euclid(60))
+        }
+        CardQueue::Review | CardQueue::DayLearn => format!("today{:+}d", due - today),
+        // buried or suspended: interpret by card type
+        CardQueue::Suspended | CardQueue::SchedBuried | CardQueue::UserBuried => match ctype {
+            CardType::Review => format!("today{:+}d", due - today),
+            _ => due.to_string(),
+        },
+        CardQueue::New => due.to_string(),
+    }
+}
+
+/// Stored card fields that scheduling owns, with `due` made relative.
+fn card_snapshot(card: &Card, label: &str, today: i32) -> String {
+    let due = if card.original_deck_id.0 != 0 {
+        // In a filtered deck, new and review cards hold their position in that
+        // deck in `due`; once answered into a learning step, `due` is a
+        // timestamp again. The home deck's due moves to `original_due`.
+        let due = match card.queue {
+            CardQueue::New | CardQueue::Review => format!("pos{}", card.due),
+            queue => due_snapshot(card.due, card.ctype, queue, today),
+        };
+        let home_queue = match card.ctype {
+            CardType::Review => CardQueue::Review,
+            CardType::New => CardQueue::New,
+            CardType::Learn | CardType::Relearn if is_unix_epoch_timestamp(card.original_due) => {
+                CardQueue::Learn
+            }
+            CardType::Learn | CardType::Relearn => CardQueue::DayLearn,
+        };
+        format!(
+            "{due} home_due={} deck=filtered",
+            due_snapshot(card.original_due, card.ctype, home_queue, today)
+        )
+    } else {
+        due_snapshot(card.due, card.ctype, card.queue, today)
+    };
+    format!(
+        "{label} type={:?} queue={:?} due={} ivl={} ease={} reps={} lapses={} left={} \
+         dr={:?} decay={:?} reviewed={}{}\n",
+        card.ctype,
+        card.queue,
+        due,
+        card.interval,
+        card.ease_factor,
+        card.reps,
+        card.lapses,
+        card.remaining_steps,
+        card.desired_retention,
+        card.decay,
+        card.last_review_time.is_some(),
+        memory_snapshot(card.memory_state)
+    )
+}
+
+fn revlog_snapshot(col: &mut Collection, card_id: CardId, label: &str) -> Result<String> {
+    let mut out = String::new();
+    for entry in col.storage.get_revlog_entries_for_card(card_id)? {
+        writeln!(
+            out,
+            "{label} button={} ivl={} last_ivl={} factor={} kind={:?}",
+            entry.button_chosen,
+            entry.interval,
+            entry.last_interval,
+            entry.ease_factor,
+            entry.review_kind
+        )
+        .unwrap();
+    }
+    Ok(out)
+}
+
+/// Counts, the next card's queue kind, its four previews and their labels.
+fn queue_snapshot(col: &mut Collection, labels: &[(CardId, String)]) -> Result<String> {
+    let queued = col.get_queued_cards(1, false)?;
+    let mut out = format!(
+        "counts new={} learn={} review={}\n",
+        queued.new_count, queued.learning_count, queued.review_count
+    );
+    match queued.cards.first() {
+        None => out.push_str("next: none\n"),
+        Some(next) => {
+            let buttons = col.describe_next_states(&next.states)?;
+            let which = labels
+                .iter()
+                .find(|(id, label)| *id == next.card.id && !label.is_empty())
+                .map(|(_, label)| format!(" {label}"))
+                .unwrap_or_default();
+            writeln!(out, "next:{which} {:?}", next.kind).unwrap();
+            writeln!(out, "  current {}", state_snapshot(next.states.current)).unwrap();
+            for (name, state, label) in [
+                ("again", next.states.again, &buttons[0]),
+                ("hard", next.states.hard, &buttons[1]),
+                ("good", next.states.good, &buttons[2]),
+                ("easy", next.states.easy, &buttons[3]),
+            ] {
+                writeln!(out, "  {name:<5} [{label}] {}", state_snapshot(state)).unwrap();
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Every card, every revlog row and the queue. With a single card the label
+/// is just "card"/"revlog"; with several, cards are named by template.
+fn full_snapshot(col: &mut Collection) -> Result<String> {
+    let today = col.timing_today()?.days_elapsed as i32;
+    let cards = all_cards(col)?;
+    let labels: Vec<(CardId, String)> = cards
+        .iter()
+        .map(|c| {
+            let label = if cards.len() == 1 {
+                String::new()
+            } else {
+                format!("[{}]", c.template_idx)
+            };
+            (c.id, label)
+        })
+        .collect();
+    let mut out = String::new();
+    for (card, (_, label)) in cards.iter().zip(&labels) {
+        out.push_str(&card_snapshot(card, &format!("card{label}"), today));
+    }
+    for (card, (_, label)) in cards.iter().zip(&labels) {
+        out.push_str(&revlog_snapshot(col, card.id, &format!("revlog{label}"))?);
+    }
+    out.push_str(&queue_snapshot(col, &labels)?);
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// Running
+
+/// Answer the top card with `button`, then undo. Returns the snapshot after
+/// the answer, and checks that undo restores every stored card, the revlog,
+/// the counts and the next card exactly.
+fn answer_then_undo(col: &mut Collection, button: Button, before: &str) -> Result<String> {
+    let before_cards = all_cards(col)?;
+
+    match button {
         Button::Again => col.answer_again(),
         Button::Hard => col.answer_hard(),
         Button::Good => col.answer_good(),
         Button::Easy => col.answer_easy(),
     };
-    assert_eq!(answered.card_id, card_id, "expected the only card on top");
-    let after = full_snapshot(col, card_id)?;
+    let after = full_snapshot(col)?;
 
     col.undo()?;
-    let after_undo_card = col.storage.get_card(card_id)?.unwrap();
     assert_eq!(
-        after_undo_card, before_card,
+        all_cards(col)?,
+        before_cards,
         "{button:?}: undo must restore every card field"
     );
     assert_eq!(
-        full_snapshot(col, card_id)?,
+        full_snapshot(col)?,
         before,
         "{button:?}: undo must restore revlog and queue"
     );
@@ -254,272 +477,111 @@ fn answer_then_undo(
     Ok(after)
 }
 
-/// Expected snapshots: the state before answering, then the state after each
-/// of Again, Hard, Good and Easy.
-struct Expected<'a> {
-    before: &'a str,
-    after: [&'a str; 4],
+fn snapshot_path(algorithm: Algorithm, scenario: Scenario) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src/scheduler/answering/baseline_snapshots")
+        .join(format!("{}_{}.snap", algorithm.name(), scenario.name()))
 }
 
-fn run_baseline(algorithm: Algorithm, start: Start, expected: Expected) -> Result<()> {
-    let mut mismatches = Vec::new();
-    let mut compare = |label: String, actual: &str, expected: &str| {
-        if actual.trim() != expected.trim() {
-            mismatches.push(format!(
-                "@@@ {algorithm:?} | {start:?} | {label}\n{actual}@@@ end\nexpected:\n{expected}\n"
-            ));
+/// Split a snapshot file into its `== name` sections.
+fn sections(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("== ") {
+            out.push((name.to_string(), String::new()));
+        } else if let Some((_, body)) = out.last_mut() {
+            body.push_str(line);
+            body.push('\n');
         }
-    };
+    }
+    out
+}
 
-    for (button, expected_after) in BUTTONS.into_iter().zip(expected.after) {
-        let Some((mut col, card_id)) = setup(algorithm, start)? else {
+fn run_baseline(algorithm: Algorithm, scenario: Scenario) -> Result<()> {
+    let mut actual = String::new();
+    let mut first_before: Option<String> = None;
+
+    for button in BUTTONS {
+        let Some(mut col) = setup(algorithm, scenario)? else {
             return Ok(());
         };
-        let before = full_snapshot(&mut col, card_id)?;
-        compare(format!("before {button:?}"), &before, expected.before);
-        let after = answer_then_undo(&mut col, card_id, button, &before)?;
-        compare(format!("after {button:?}"), &after, expected_after);
+        let before = full_snapshot(&mut col)?;
+        match &first_before {
+            None => {
+                writeln!(actual, "== before\n{before}").unwrap();
+                first_before = Some(before.clone());
+            }
+            Some(first) => assert_eq!(
+                &before, first,
+                "the starting state must not depend on which button is tested"
+            ),
+        }
+        let after = answer_then_undo(&mut col, button, &before)?;
+        writeln!(actual, "== after {button:?}\n{after}").unwrap();
     }
 
-    assert!(
-        mismatches.is_empty(),
-        "\n{} snapshot(s) changed:\n\n{}",
-        mismatches.len(),
-        mismatches.join("\n")
+    let path = snapshot_path(algorithm, scenario);
+    let expected = std::fs::read_to_string(&path).unwrap_or_default();
+    if actual.trim() == expected.trim() {
+        return Ok(());
+    }
+    if std::env::var_os(UPDATE_ENV).is_some() {
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        std::fs::write(&path, &actual)?;
+        return Ok(());
+    }
+
+    let expected_sections = sections(&expected);
+    let mut report = String::new();
+    for (name, body) in sections(&actual) {
+        let old = expected_sections
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, b)| b.as_str());
+        if old.map(str::trim) != Some(body.trim()) {
+            writeln!(
+                report,
+                "--- {name}\nactual:\n{body}expected:\n{}",
+                old.unwrap_or("(missing)\n")
+            )
+            .unwrap();
+        }
+    }
+    panic!(
+        "\n{} {} baseline changed ({}).\nSet {UPDATE_ENV}=1 to rewrite it if the change is \
+         intended.\n\n{report}",
+        algorithm.name(),
+        scenario.name(),
+        path.display()
     );
-    Ok(())
 }
 
-#[test]
-fn baseline_legacy_new_card_each_button_then_undo() -> Result<()> {
-    run_baseline(
-        Algorithm::Legacy,
-        Start::NewCard,
-        Expected {
-            before: r#"
-card type=New queue=New due=1 ivl=0 ease=0 reps=0 lapses=0 left=0 dr=None decay=None reviewed=false
-counts new=1 learn=0 review=0
-next: New
-  current New pos=1
-  again [<1m] Learning steps=2 secs=60
-  hard  [<6m] Learning steps=2 secs=330
-  good  [<10m] Learning steps=1 secs=600
-  easy  [4d] Review days=4 elapsed=0 ease=2.50 lapses=0 leeched=false
-"#,
-            after: [
-                r#"
-card type=Learn queue=Learn due=now+1m ivl=0 ease=0 reps=1 lapses=0 left=2 dr=None decay=None reviewed=true
-revlog button=1 ivl=-60 last_ivl=0 factor=0 kind=Learning
-counts new=0 learn=1 review=0
-next: Learning
-  current Learning steps=2 secs=60
-  again [<1m] Learning steps=2 secs=60
-  hard  [<6m] Learning steps=2 secs=330
-  good  [<10m] Learning steps=1 secs=600
-  easy  [4d] Review days=4 elapsed=0 ease=2.50 lapses=0 leeched=false
-"#,
-                r#"
-card type=Learn queue=Learn due=now+6m ivl=0 ease=0 reps=1 lapses=0 left=2 dr=None decay=None reviewed=true
-revlog button=2 ivl=-330 last_ivl=0 factor=0 kind=Learning
-counts new=0 learn=1 review=0
-next: Learning
-  current Learning steps=2 secs=60
-  again [<1m] Learning steps=2 secs=60
-  hard  [<6m] Learning steps=2 secs=330
-  good  [<10m] Learning steps=1 secs=600
-  easy  [4d] Review days=4 elapsed=0 ease=2.50 lapses=0 leeched=false
-"#,
-                r#"
-card type=Learn queue=Learn due=now+10m ivl=0 ease=0 reps=1 lapses=0 left=1 dr=None decay=None reviewed=true
-revlog button=3 ivl=-600 last_ivl=0 factor=0 kind=Learning
-counts new=0 learn=1 review=0
-next: Learning
-  current Learning steps=1 secs=600
-  again [<1m] Learning steps=2 secs=60
-  hard  [<10m] Learning steps=1 secs=600
-  good  [1d] Review days=1 elapsed=0 ease=2.50 lapses=0 leeched=false
-  easy  [4d] Review days=4 elapsed=0 ease=2.50 lapses=0 leeched=false
-"#,
-                r#"
-card type=Review queue=Review due=today+4d ivl=4 ease=2500 reps=1 lapses=0 left=0 dr=None decay=None reviewed=true
-revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
-counts new=0 learn=0 review=0
-next: none
-"#,
-            ],
-        },
-    )
+macro_rules! baseline_tests {
+    ($($name:ident: $algorithm:ident $scenario:ident;)*) => {$(
+        #[test]
+        fn $name() -> Result<()> {
+            run_baseline(Algorithm::$algorithm, Scenario::$scenario)
+        }
+    )*};
 }
 
-#[test]
-fn baseline_legacy_review_card_each_button_then_undo() -> Result<()> {
-    run_baseline(
-        Algorithm::Legacy,
-        Start::ReviewCard,
-        Expected {
-            before: r#"
-card type=Review queue=Review due=today+0d ivl=4 ease=2500 reps=1 lapses=0 left=0 dr=None decay=None reviewed=true
-revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
-counts new=0 learn=0 review=1
-next: Review
-  current Review days=4 elapsed=4 ease=2.50 lapses=0 leeched=false
-  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
-  hard  [5d] Review days=5 elapsed=0 ease=2.35 lapses=0 leeched=false
-  good  [10d] Review days=10 elapsed=0 ease=2.50 lapses=0 leeched=false
-  easy  [13d] Review days=13 elapsed=0 ease=2.65 lapses=0 leeched=false
-"#,
-            after: [
-                r#"
-card type=Relearn queue=Learn due=now+10m ivl=1 ease=2300 reps=2 lapses=1 left=1 dr=None decay=None reviewed=true
-revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
-revlog button=1 ivl=-600 last_ivl=4 factor=2300 kind=Review
-counts new=0 learn=1 review=0
-next: Learning
-  current Relearning steps=1 secs=600 review_days=1 lapses=1
-  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
-  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1
-  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false
-  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false
-"#,
-                r#"
-card type=Review queue=Review due=today+5d ivl=5 ease=2350 reps=2 lapses=0 left=0 dr=None decay=None reviewed=true
-revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
-revlog button=2 ivl=5 last_ivl=4 factor=2350 kind=Review
-counts new=0 learn=0 review=0
-next: none
-"#,
-                r#"
-card type=Review queue=Review due=today+10d ivl=10 ease=2500 reps=2 lapses=0 left=0 dr=None decay=None reviewed=true
-revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
-revlog button=3 ivl=10 last_ivl=4 factor=2500 kind=Review
-counts new=0 learn=0 review=0
-next: none
-"#,
-                r#"
-card type=Review queue=Review due=today+13d ivl=13 ease=2650 reps=2 lapses=0 left=0 dr=None decay=None reviewed=true
-revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
-revlog button=4 ivl=13 last_ivl=4 factor=2650 kind=Review
-counts new=0 learn=0 review=0
-next: none
-"#,
-            ],
-        },
-    )
-}
-
-#[test]
-fn baseline_fsrs_new_card_each_button_then_undo() -> Result<()> {
-    run_baseline(
-        Algorithm::Fsrs,
-        Start::NewCard,
-        Expected {
-            before: r#"
-card type=New queue=New due=1 ivl=0 ease=0 reps=0 lapses=0 left=0 dr=None decay=None reviewed=false
-counts new=1 learn=0 review=0
-next: New
-  current New pos=1
-  again [<1m] Learning steps=2 secs=60 s=0.2120 d=6.4133
-  hard  [<6m] Learning steps=2 secs=330 s=1.2931 d=5.1122
-  good  [<10m] Learning steps=1 secs=600 s=2.3065 d=2.1181
-  easy  [8d] Review days=8 elapsed=0 ease=2.50 lapses=0 leeched=false s=8.2956 d=1.0000
-"#,
-            after: [
-                r#"
-card type=Learn queue=Learn due=now+1m ivl=0 ease=0 reps=1 lapses=0 left=2 dr=Some(0.9) decay=Some(0.154) reviewed=true s=0.2120 d=6.4130
-revlog button=1 ivl=-60 last_ivl=0 factor=701 kind=Learning
-counts new=0 learn=1 review=0
-next: Learning
-  current Learning steps=2 secs=60 s=0.2120 d=6.4130
-  again [<1m] Learning steps=2 secs=60 s=0.0834 d=8.8062
-  hard  [<6m] Learning steps=2 secs=330 s=0.2120 d=7.6040
-  good  [<10m] Learning steps=1 secs=600 s=0.2467 d=6.4018
-  easy  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=0.4244 d=5.1996
-"#,
-                r#"
-card type=Learn queue=Learn due=now+6m ivl=0 ease=0 reps=1 lapses=0 left=2 dr=Some(0.9) decay=Some(0.154) reviewed=true s=1.2931 d=5.1120
-revlog button=2 ivl=-330 last_ivl=0 factor=557 kind=Learning
-counts new=0 learn=1 review=0
-next: Learning
-  current Learning steps=2 secs=60 s=1.2931 d=5.1120
-  again [<1m] Learning steps=2 secs=60 s=0.4514 d=8.3786
-  hard  [<6m] Learning steps=2 secs=330 s=1.2931 d=6.7403
-  good  [<10m] Learning steps=1 secs=600 s=1.3359 d=5.1021
-  easy  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=2.2982 d=3.4639
-"#,
-                r#"
-card type=Learn queue=Learn due=now+10m ivl=0 ease=0 reps=1 lapses=0 left=1 dr=Some(0.9) decay=Some(0.154) reviewed=true s=2.3065 d=2.1180
-revlog button=3 ivl=-600 last_ivl=0 factor=224 kind=Learning
-counts new=0 learn=1 review=0
-next: Learning
-  current Learning steps=1 secs=600 s=2.3065 d=2.1180
-  again [<1m] Learning steps=2 secs=60 s=0.7751 d=7.3945
-  hard  [<10m] Learning steps=1 secs=600 s=2.3065 d=4.7528
-  good  [2d] Review days=2 elapsed=0 ease=2.50 lapses=0 leeched=false s=2.3065 d=2.1111
-  easy  [4d] Review days=4 elapsed=0 ease=2.50 lapses=0 leeched=false s=3.9461 d=1.0000
-"#,
-                r#"
-card type=Review queue=Review due=today+8d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
-revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
-counts new=0 learn=0 review=0
-next: none
-"#,
-            ],
-        },
-    )
-}
-
-#[test]
-fn baseline_fsrs_review_card_each_button_then_undo() -> Result<()> {
-    run_baseline(
-        Algorithm::Fsrs,
-        Start::ReviewCard,
-        Expected {
-            before: r#"
-card type=Review queue=Review due=today+0d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
-revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
-counts new=0 learn=0 review=1
-next: Review
-  current Review days=8 elapsed=8 ease=2.50 lapses=0 leeched=false s=8.2956 d=1.0000
-  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1 s=1.3886 d=7.0270
-  hard  [27d] Review days=27 elapsed=0 ease=2.35 lapses=0 leeched=false s=26.7042 d=4.0106
-  good  [1.3mo] Review days=39 elapsed=0 ease=2.50 lapses=0 leeched=false s=38.9052 d=1.0000
-  easy  [2.2mo] Review days=66 elapsed=0 ease=2.65 lapses=0 leeched=false s=65.6243 d=1.0000
-"#,
-            after: [
-                r#"
-card type=Relearn queue=Learn due=now+10m ivl=1 ease=2300 reps=2 lapses=1 left=1 dr=Some(0.9) decay=Some(0.154) reviewed=true s=1.3886 d=7.0270
-revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
-revlog button=1 ivl=-600 last_ivl=8 factor=770 kind=Review
-counts new=0 learn=1 review=0
-next: Learning
-  current Relearning steps=1 secs=600 review_days=1 lapses=1 s=1.3886 d=7.0270
-  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1 s=0.4825 d=9.0080
-  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1 s=1.3886 d=8.0116
-  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false s=1.4279 d=7.0152
-  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false s=2.4563 d=6.0188
-"#,
-                r#"
-card type=Review queue=Review due=today+27d ivl=27 ease=2350 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=26.7042 d=4.0110
-revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
-revlog button=2 ivl=27 last_ivl=8 factor=435 kind=Review
-counts new=0 learn=0 review=0
-next: none
-"#,
-                r#"
-card type=Review queue=Review due=today+39d ivl=39 ease=2500 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=38.9052 d=1.0000
-revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
-revlog button=3 ivl=39 last_ivl=8 factor=100 kind=Review
-counts new=0 learn=0 review=0
-next: none
-"#,
-                r#"
-card type=Review queue=Review due=today+66d ivl=66 ease=2650 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=65.6243 d=1.0000
-revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
-revlog button=4 ivl=66 last_ivl=8 factor=100 kind=Review
-counts new=0 learn=0 review=0
-next: none
-"#,
-            ],
-        },
-    )
+baseline_tests! {
+    baseline_legacy_new_card: Legacy NewCard;
+    baseline_legacy_learning_card: Legacy LearningCard;
+    baseline_legacy_review_card: Legacy ReviewCard;
+    baseline_legacy_relearning_card: Legacy RelearningCard;
+    baseline_legacy_siblings_bury_new: Legacy SiblingsBuryNew;
+    baseline_legacy_siblings_bury_reviews: Legacy SiblingsBuryReviews;
+    baseline_legacy_filtered_new_card: Legacy FilteredNewCard;
+    baseline_legacy_filtered_review_card: Legacy FilteredReviewCard;
+    baseline_legacy_filtered_preview_review_card: Legacy FilteredPreviewReviewCard;
+    baseline_fsrs_new_card: Fsrs NewCard;
+    baseline_fsrs_learning_card: Fsrs LearningCard;
+    baseline_fsrs_review_card: Fsrs ReviewCard;
+    baseline_fsrs_relearning_card: Fsrs RelearningCard;
+    baseline_fsrs_siblings_bury_new: Fsrs SiblingsBuryNew;
+    baseline_fsrs_siblings_bury_reviews: Fsrs SiblingsBuryReviews;
+    baseline_fsrs_filtered_new_card: Fsrs FilteredNewCard;
+    baseline_fsrs_filtered_review_card: Fsrs FilteredReviewCard;
+    baseline_fsrs_filtered_preview_review_card: Fsrs FilteredPreviewReviewCard;
 }

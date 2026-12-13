@@ -1,0 +1,44 @@
+== before
+card type=Review queue=Review due=today+0d ivl=4 ease=2500 reps=1 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+counts new=0 learn=0 review=1
+next: Review
+  current Review days=4 elapsed=4 ease=2.50 lapses=0 leeched=false
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [5d] Review days=5 elapsed=0 ease=2.35 lapses=0 leeched=false
+  good  [10d] Review days=10 elapsed=0 ease=2.50 lapses=0 leeched=false
+  easy  [13d] Review days=13 elapsed=0 ease=2.65 lapses=0 leeched=false
+
+== after Again
+card type=Relearn queue=Learn due=now+10m ivl=1 ease=2300 reps=2 lapses=1 left=1 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=1 ivl=-600 last_ivl=4 factor=2300 kind=Review
+counts new=0 learn=1 review=0
+next: Learning
+  current Relearning steps=1 secs=600 review_days=1 lapses=1
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1
+  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false
+  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false
+
+== after Hard
+card type=Review queue=Review due=today+5d ivl=5 ease=2350 reps=2 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=2 ivl=5 last_ivl=4 factor=2350 kind=Review
+counts new=0 learn=0 review=0
+next: none
+
+== after Good
+card type=Review queue=Review due=today+10d ivl=10 ease=2500 reps=2 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=3 ivl=10 last_ivl=4 factor=2500 kind=Review
+counts new=0 learn=0 review=0
+next: none
+
+== after Easy
+card type=Review queue=Review due=today+13d ivl=13 ease=2650 reps=2 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=4 ivl=13 last_ivl=4 factor=2650 kind=Review
+counts new=0 learn=0 review=0
+next: none
+

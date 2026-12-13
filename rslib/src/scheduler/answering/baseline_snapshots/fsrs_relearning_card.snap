@@ -1,0 +1,54 @@
+== before
+card type=Relearn queue=Learn due=now+10m ivl=1 ease=2300 reps=2 lapses=1 left=1 dr=Some(0.9) decay=Some(0.154) reviewed=true s=1.3886 d=7.0270
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=1 ivl=-600 last_ivl=8 factor=770 kind=Review
+counts new=0 learn=1 review=0
+next: Learning
+  current Relearning steps=1 secs=600 review_days=1 lapses=1 s=1.3886 d=7.0270
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1 s=0.4825 d=9.0080
+  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1 s=1.3886 d=8.0116
+  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false s=1.4279 d=7.0152
+  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false s=2.4563 d=6.0188
+
+== after Again
+card type=Relearn queue=Learn due=now+10m ivl=1 ease=2300 reps=3 lapses=1 left=1 dr=Some(0.9) decay=Some(0.154) reviewed=true s=0.4825 d=9.0080
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=1 ivl=-600 last_ivl=8 factor=770 kind=Review
+revlog button=1 ivl=-600 last_ivl=-600 factor=990 kind=Relearning
+counts new=0 learn=1 review=0
+next: Learning
+  current Relearning steps=1 secs=600 review_days=1 lapses=1 s=0.4825 d=9.0080
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1 s=0.1797 d=9.6592
+  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1 s=0.4825 d=9.3267
+  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false s=0.5319 d=8.9942
+  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false s=0.9150 d=8.6617
+
+== after Hard
+card type=Relearn queue=Learn due=now+15m ivl=1 ease=2300 reps=3 lapses=1 left=1 dr=Some(0.9) decay=Some(0.154) reviewed=true s=1.3886 d=8.0120
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=1 ivl=-600 last_ivl=8 factor=770 kind=Review
+revlog button=2 ivl=-900 last_ivl=-600 factor=879 kind=Relearning
+counts new=0 learn=1 review=0
+next: Learning
+  current Relearning steps=1 secs=600 review_days=1 lapses=1 s=1.3886 d=8.0120
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1 s=0.4825 d=9.3318
+  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1 s=1.3886 d=8.6655
+  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false s=1.4279 d=7.9992
+  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false s=2.4563 d=7.3329
+
+== after Good
+card type=Review queue=Review due=today+1d ivl=1 ease=2300 reps=3 lapses=1 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=1.4279 d=7.0150
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=1 ivl=-600 last_ivl=8 factor=770 kind=Review
+revlog button=3 ivl=1 last_ivl=-600 factor=768 kind=Relearning
+counts new=0 learn=0 review=0
+next: none
+
+== after Easy
+card type=Review queue=Review due=today+2d ivl=2 ease=2300 reps=3 lapses=1 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=2.4563 d=6.0190
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=1 ivl=-600 last_ivl=8 factor=770 kind=Review
+revlog button=4 ivl=2 last_ivl=-600 factor=658 kind=Relearning
+counts new=0 learn=0 review=0
+next: none
+

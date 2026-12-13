@@ -1,0 +1,44 @@
+== before
+card type=Review queue=Review due=today+0d ivl=8 ease=2500 reps=1 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=8.2956 d=1.0000
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+counts new=0 learn=0 review=1
+next: Review
+  current Review days=8 elapsed=8 ease=2.50 lapses=0 leeched=false s=8.2956 d=1.0000
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1 s=1.3886 d=7.0270
+  hard  [27d] Review days=27 elapsed=0 ease=2.35 lapses=0 leeched=false s=26.7042 d=4.0106
+  good  [1.3mo] Review days=39 elapsed=0 ease=2.50 lapses=0 leeched=false s=38.9052 d=1.0000
+  easy  [2.2mo] Review days=66 elapsed=0 ease=2.65 lapses=0 leeched=false s=65.6243 d=1.0000
+
+== after Again
+card type=Relearn queue=Learn due=now+10m ivl=1 ease=2300 reps=2 lapses=1 left=1 dr=Some(0.9) decay=Some(0.154) reviewed=true s=1.3886 d=7.0270
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=1 ivl=-600 last_ivl=8 factor=770 kind=Review
+counts new=0 learn=1 review=0
+next: Learning
+  current Relearning steps=1 secs=600 review_days=1 lapses=1 s=1.3886 d=7.0270
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1 s=0.4825 d=9.0080
+  hard  [<15m] Relearning steps=1 secs=900 review_days=1 lapses=1 s=1.3886 d=8.0116
+  good  [1d] Review days=1 elapsed=1 ease=2.30 lapses=1 leeched=false s=1.4279 d=7.0152
+  easy  [2d] Review days=2 elapsed=0 ease=2.30 lapses=1 leeched=false s=2.4563 d=6.0188
+
+== after Hard
+card type=Review queue=Review due=today+27d ivl=27 ease=2350 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=26.7042 d=4.0110
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=2 ivl=27 last_ivl=8 factor=435 kind=Review
+counts new=0 learn=0 review=0
+next: none
+
+== after Good
+card type=Review queue=Review due=today+39d ivl=39 ease=2500 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=38.9052 d=1.0000
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=3 ivl=39 last_ivl=8 factor=100 kind=Review
+counts new=0 learn=0 review=0
+next: none
+
+== after Easy
+card type=Review queue=Review due=today+66d ivl=66 ease=2650 reps=2 lapses=0 left=0 dr=Some(0.9) decay=Some(0.154) reviewed=true s=65.6243 d=1.0000
+revlog button=4 ivl=8 last_ivl=0 factor=100 kind=Learning
+revlog button=4 ivl=66 last_ivl=8 factor=100 kind=Review
+counts new=0 learn=0 review=0
+next: none
+
