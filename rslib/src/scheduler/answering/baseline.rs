@@ -352,9 +352,15 @@ fn card_snapshot(card: &Card, label: &str, today: i32) -> String {
     } else {
         due_snapshot(card.due, card.ctype, card.queue, today)
     };
+    // only shown when set, so snapshots of cards without it stay unchanged
+    let custom_data = if card.custom_data.is_empty() {
+        String::new()
+    } else {
+        format!(" custom_data={}", card.custom_data)
+    };
     format!(
         "{label} type={:?} queue={:?} due={} ivl={} ease={} reps={} lapses={} left={} \
-         dr={:?} decay={:?} reviewed={}{}\n",
+         dr={:?} decay={:?} reviewed={}{}{}\n",
         card.ctype,
         card.queue,
         due,
@@ -366,7 +372,8 @@ fn card_snapshot(card: &Card, label: &str, today: i32) -> String {
         card.desired_retention,
         card.decay,
         card.last_review_time.is_some(),
-        memory_snapshot(card.memory_state)
+        memory_snapshot(card.memory_state),
+        custom_data
     )
 }
 
@@ -520,20 +527,183 @@ fn run_baseline(algorithm: Algorithm, scenario: Scenario) -> Result<()> {
         writeln!(actual, "== after {button:?}\n{after}").unwrap();
     }
 
-    let path = snapshot_path(algorithm, scenario);
+    check_snapshot_file(
+        snapshot_path(algorithm, scenario),
+        &format!("{} {}", algorithm.name(), scenario.name()),
+        &actual,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Custom scheduling
+//
+// The reviewer's custom scheduling JavaScript receives the five states as
+// JSON, may rewrite any of them (even turning one kind of state into another)
+// and may attach custom data. Rust then rebuilds the current state, rejects
+// the answer if it no longer matches the client's copy, applies the chosen
+// state exactly as sent, and validates and stores the custom data.
+
+/// What the client sends for the top card: (current, new state, rating,
+/// custom data), derived from the states Rust offered.
+type CustomAnswer = fn(&SchedulingStates) -> (CardState, CardState, Rating, Option<String>);
+
+struct CustomCase {
+    name: &'static str,
+    start: Scenario,
+    answer: CustomAnswer,
+}
+
+fn with_review_days(state: CardState, days: u32) -> CardState {
+    match state {
+        CardState::Normal(NormalState::Review(mut review)) => {
+            review.scheduled_days = days;
+            review.into()
+        }
+        other => panic!("expected a review state, got {other:?}"),
+    }
+}
+
+fn with_learning_secs(state: CardState, secs: u32) -> CardState {
+    match state {
+        CardState::Normal(NormalState::Learning(mut learning)) => {
+            learning.scheduled_secs = secs;
+            learning.into()
+        }
+        other => panic!("expected a learning state, got {other:?}"),
+    }
+}
+
+const CUSTOM_CASES: &[CustomCase] = &[
+    CustomCase {
+        name: "review Good with interval edited to 30 days",
+        start: Scenario::ReviewCard,
+        answer: |s| (s.current, with_review_days(s.good, 30), Rating::Good, None),
+    },
+    CustomCase {
+        name: "new Again with delay edited to 5 minutes",
+        start: Scenario::NewCard,
+        answer: |s| {
+            (
+                s.current,
+                with_learning_secs(s.again, 300),
+                Rating::Again,
+                None,
+            )
+        },
+    },
+    CustomCase {
+        name: "new Good replaced by Easy's review state",
+        start: Scenario::NewCard,
+        answer: |s| (s.current, s.easy, Rating::Good, None),
+    },
+    CustomCase {
+        name: "review Good with custom data",
+        start: Scenario::ReviewCard,
+        answer: |s| (s.current, s.good, Rating::Good, Some(r#"{"c":"1"}"#.into())),
+    },
+    CustomCase {
+        name: "review Good with a custom data key over 8 bytes",
+        start: Scenario::ReviewCard,
+        answer: |s| {
+            (
+                s.current,
+                s.good,
+                Rating::Good,
+                Some(r#"{"too_long_key":1}"#.into()),
+            )
+        },
+    },
+    CustomCase {
+        name: "review Good with custom data that is not an object",
+        start: Scenario::ReviewCard,
+        answer: |s| (s.current, s.good, Rating::Good, Some("[1]".into())),
+    },
+    CustomCase {
+        name: "review Good sent with a stale current state",
+        start: Scenario::ReviewCard,
+        answer: |s| (s.hard, s.good, Rating::Good, None),
+    },
+];
+
+/// Answer the top card as the client describes. On success, return the
+/// snapshot after the answer and check that undo restores everything. On
+/// error, check that nothing was written and no undo step was added.
+fn answer_custom_then_undo(
+    col: &mut Collection,
+    case: &CustomCase,
+    before: &str,
+) -> Result<String> {
+    let before_cards = all_cards(col)?;
+    let before_undo = col.undo_status();
+    let queued = col.get_next_card()?.unwrap();
+    let (current_state, new_state, rating, custom_data) = (case.answer)(&queued.states);
+    let mut answer = CardAnswer {
+        card_id: queued.card.id,
+        current_state,
+        new_state,
+        rating,
+        answered_at: TimestampMillis::now(),
+        milliseconds_taken: 0,
+        custom_data,
+        from_queue: true,
+    };
+
+    if let Err(err) = col.answer_card(&mut answer) {
+        // keep the cause, not the debug dump of states that may follow it
+        let message = err.message(&col.tr);
+        let cause = message.split(':').next().unwrap_or_default().trim();
+        assert_eq!(
+            all_cards(col)?,
+            before_cards,
+            "{}: rejected answer wrote cards",
+            case.name
+        );
+        assert_eq!(
+            full_snapshot(col)?,
+            before,
+            "{}: rejected answer changed state",
+            case.name
+        );
+        // Errors roll back the transaction; record what happens to the
+        // existing undo history rather than assume it.
+        return Ok(format!(
+            "rejected: {cause}\nundo before={:?} after={:?}\n",
+            before_undo.undo,
+            col.undo_status().undo
+        ));
+    }
+    let after = full_snapshot(col)?;
+
+    col.undo()?;
+    assert_eq!(
+        all_cards(col)?,
+        before_cards,
+        "{}: undo must restore every card field",
+        case.name
+    );
+    assert_eq!(
+        full_snapshot(col)?,
+        before,
+        "{}: undo must restore revlog and queue",
+        case.name
+    );
+    Ok(after)
+}
+
+/// Compare `actual` with the snapshot file, rewriting it in update mode.
+fn check_snapshot_file(path: PathBuf, label: &str, actual: &str) -> Result<()> {
     let expected = std::fs::read_to_string(&path).unwrap_or_default();
     if actual.trim() == expected.trim() {
         return Ok(());
     }
     if std::env::var_os(UPDATE_ENV).is_some() {
         std::fs::create_dir_all(path.parent().unwrap())?;
-        std::fs::write(&path, &actual)?;
+        std::fs::write(&path, actual)?;
         return Ok(());
     }
-
     let expected_sections = sections(&expected);
     let mut report = String::new();
-    for (name, body) in sections(&actual) {
+    for (name, body) in sections(actual) {
         let old = expected_sections
             .iter()
             .find(|(n, _)| *n == name)
@@ -548,12 +718,41 @@ fn run_baseline(algorithm: Algorithm, scenario: Scenario) -> Result<()> {
         }
     }
     panic!(
-        "\n{} {} baseline changed ({}).\nSet {UPDATE_ENV}=1 to rewrite it if the change is \
+        "\n{label} baseline changed ({}).\nSet {UPDATE_ENV}=1 to rewrite it if the change is \
          intended.\n\n{report}",
-        algorithm.name(),
-        scenario.name(),
         path.display()
     );
+}
+
+fn run_custom_scheduling(algorithm: Algorithm) -> Result<()> {
+    let mut actual = String::new();
+    for case in CUSTOM_CASES {
+        let Some(mut col) = setup(algorithm, case.start)? else {
+            return Ok(());
+        };
+        let before = full_snapshot(&mut col)?;
+        let after = answer_custom_then_undo(&mut col, case, &before)?;
+        writeln!(actual, "== {} / before\n{before}", case.name).unwrap();
+        writeln!(actual, "== {} / after\n{after}", case.name).unwrap();
+    }
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src/scheduler/answering/baseline_snapshots")
+        .join(format!("{}_custom_scheduling.snap", algorithm.name()));
+    check_snapshot_file(
+        path,
+        &format!("{} custom_scheduling", algorithm.name()),
+        &actual,
+    )
+}
+
+#[test]
+fn baseline_legacy_custom_scheduling() -> Result<()> {
+    run_custom_scheduling(Algorithm::Legacy)
+}
+
+#[test]
+fn baseline_fsrs_custom_scheduling() -> Result<()> {
+    run_custom_scheduling(Algorithm::Fsrs)
 }
 
 macro_rules! baseline_tests {

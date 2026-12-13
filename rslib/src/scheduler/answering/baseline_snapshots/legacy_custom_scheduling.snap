@@ -1,0 +1,118 @@
+== review Good with interval edited to 30 days / before
+card type=Review queue=Review due=today+0d ivl=4 ease=2500 reps=1 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+counts new=0 learn=0 review=1
+next: Review
+  current Review days=4 elapsed=4 ease=2.50 lapses=0 leeched=false
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [5d] Review days=5 elapsed=0 ease=2.35 lapses=0 leeched=false
+  good  [10d] Review days=10 elapsed=0 ease=2.50 lapses=0 leeched=false
+  easy  [13d] Review days=13 elapsed=0 ease=2.65 lapses=0 leeched=false
+
+== review Good with interval edited to 30 days / after
+card type=Review queue=Review due=today+30d ivl=30 ease=2500 reps=2 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=3 ivl=30 last_ivl=4 factor=2500 kind=Review
+counts new=0 learn=0 review=0
+next: none
+
+== new Again with delay edited to 5 minutes / before
+card type=New queue=New due=1 ivl=0 ease=0 reps=0 lapses=0 left=0 dr=None decay=None reviewed=false
+counts new=1 learn=0 review=0
+next: New
+  current New pos=1
+  again [<1m] Learning steps=2 secs=60
+  hard  [<6m] Learning steps=2 secs=330
+  good  [<10m] Learning steps=1 secs=600
+  easy  [4d] Review days=4 elapsed=0 ease=2.50 lapses=0 leeched=false
+
+== new Again with delay edited to 5 minutes / after
+card type=Learn queue=Learn due=now+5m ivl=0 ease=0 reps=1 lapses=0 left=2 dr=None decay=None reviewed=true
+revlog button=1 ivl=-300 last_ivl=0 factor=0 kind=Learning
+counts new=0 learn=1 review=0
+next: Learning
+  current Learning steps=2 secs=60
+  again [<1m] Learning steps=2 secs=60
+  hard  [<6m] Learning steps=2 secs=330
+  good  [<10m] Learning steps=1 secs=600
+  easy  [4d] Review days=4 elapsed=0 ease=2.50 lapses=0 leeched=false
+
+== new Good replaced by Easy's review state / before
+card type=New queue=New due=1 ivl=0 ease=0 reps=0 lapses=0 left=0 dr=None decay=None reviewed=false
+counts new=1 learn=0 review=0
+next: New
+  current New pos=1
+  again [<1m] Learning steps=2 secs=60
+  hard  [<6m] Learning steps=2 secs=330
+  good  [<10m] Learning steps=1 secs=600
+  easy  [4d] Review days=4 elapsed=0 ease=2.50 lapses=0 leeched=false
+
+== new Good replaced by Easy's review state / after
+card type=Review queue=Review due=today+4d ivl=4 ease=2500 reps=1 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=3 ivl=4 last_ivl=0 factor=2500 kind=Learning
+counts new=0 learn=0 review=0
+next: none
+
+== review Good with custom data / before
+card type=Review queue=Review due=today+0d ivl=4 ease=2500 reps=1 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+counts new=0 learn=0 review=1
+next: Review
+  current Review days=4 elapsed=4 ease=2.50 lapses=0 leeched=false
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [5d] Review days=5 elapsed=0 ease=2.35 lapses=0 leeched=false
+  good  [10d] Review days=10 elapsed=0 ease=2.50 lapses=0 leeched=false
+  easy  [13d] Review days=13 elapsed=0 ease=2.65 lapses=0 leeched=false
+
+== review Good with custom data / after
+card type=Review queue=Review due=today+10d ivl=10 ease=2500 reps=2 lapses=0 left=0 dr=None decay=None reviewed=true custom_data={"c":"1"}
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+revlog button=3 ivl=10 last_ivl=4 factor=2500 kind=Review
+counts new=0 learn=0 review=0
+next: none
+
+== review Good with a custom data key over 8 bytes / before
+card type=Review queue=Review due=today+0d ivl=4 ease=2500 reps=1 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+counts new=0 learn=0 review=1
+next: Review
+  current Review days=4 elapsed=4 ease=2.50 lapses=0 leeched=false
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [5d] Review days=5 elapsed=0 ease=2.35 lapses=0 leeched=false
+  good  [10d] Review days=10 elapsed=0 ease=2.50 lapses=0 leeched=false
+  easy  [13d] Review days=13 elapsed=0 ease=2.65 lapses=0 leeched=false
+
+== review Good with a custom data key over 8 bytes / after
+rejected: custom data keys must be <= 8 bytes
+undo before=Some(AnswerCard) after=None
+
+== review Good with custom data that is not an object / before
+card type=Review queue=Review due=today+0d ivl=4 ease=2500 reps=1 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+counts new=0 learn=0 review=1
+next: Review
+  current Review days=4 elapsed=4 ease=2.50 lapses=0 leeched=false
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [5d] Review days=5 elapsed=0 ease=2.35 lapses=0 leeched=false
+  good  [10d] Review days=10 elapsed=0 ease=2.50 lapses=0 leeched=false
+  easy  [13d] Review days=13 elapsed=0 ease=2.65 lapses=0 leeched=false
+
+== review Good with custom data that is not an object / after
+rejected: custom data not an object
+undo before=Some(AnswerCard) after=None
+
+== review Good sent with a stale current state / before
+card type=Review queue=Review due=today+0d ivl=4 ease=2500 reps=1 lapses=0 left=0 dr=None decay=None reviewed=true
+revlog button=4 ivl=4 last_ivl=0 factor=2500 kind=Learning
+counts new=0 learn=0 review=1
+next: Review
+  current Review days=4 elapsed=4 ease=2.50 lapses=0 leeched=false
+  again [<10m] Relearning steps=1 secs=600 review_days=1 lapses=1
+  hard  [5d] Review days=5 elapsed=0 ease=2.35 lapses=0 leeched=false
+  good  [10d] Review days=10 elapsed=0 ease=2.50 lapses=0 leeched=false
+  easy  [13d] Review days=13 elapsed=0 ease=2.65 lapses=0 leeched=false
+
+== review Good sent with a stale current state / after
+rejected: card was modified
+undo before=Some(AnswerCard) after=None
+
